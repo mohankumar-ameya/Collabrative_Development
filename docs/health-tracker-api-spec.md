@@ -1,13 +1,14 @@
-# Health Tracker API — Specification v1.1
+# Health Tracker API — Specification v1.2
 
-Status: ready for build · Owner: Architect · Branch: `main`
+Status: v1.1 built and tested on `main` · v1.2 (CSV export, monthly summary) ready for build on `feature/export` · Owner: Architect
 Repo: https://github.com/mohankumar-ameya/Collabrative_Development
 
 ## 1. What the user wants
 
 A small HTTP JSON API to log one health entry per day (weight, steps, sleep,
 water, optional note), read and delete entries, and get a summary of the last
-7 days. Node + Express, data stored in a JSON file, starts with `npm start` on
+7 days. v1.2 adds: export all entries as CSV in one call, and a monthly
+summary like the weekly one. Node + Express, data stored in a JSON file, starts with `npm start` on
 port 3000.
 
 ## 2. Done when
@@ -21,6 +22,8 @@ port 3000.
 - [ ] Every invalid input returns 400 with the error shape in §6. Every missing date returns 404.
 - [ ] Data survives a server restart (stored in the JSON file).
 - [ ] All edge cases in §7 behave as written.
+- [ ] v1.2: `GET /export.csv` downloads all entries as one CSV file (§5).
+- [ ] v1.2: `GET /summary/monthly` returns the same summary fields for one calendar month (§5).
 
 ## 3. Technology choices
 
@@ -32,6 +35,7 @@ port 3000.
 | Hand-written validation (`src/validate.js`) | Only six fields; a library adds more than it saves. |
 | `fs/promises` + one JSON file | The user asked for JSON file storage; no database to install. |
 | Atomic write (write temp file, then `rename`) | A crash during a write cannot corrupt the file. |
+| Hand-written CSV writer (`src/csv.js`) | Six fixed columns and RFC 4180 quoting are ~20 lines; no library needed. |
 | No other runtime dependencies | Keep it small. Test dev-dependencies are the test team's choice. |
 
 ## 4. Data model
@@ -77,7 +81,8 @@ Rules for all fields:
 
 ## 5. API
 
-Base URL: `http://localhost:3000`. All request and response bodies are JSON.
+Base URL: `http://localhost:3000`. All request and response bodies are JSON,
+except `GET /export.csv` (CSV on success, JSON errors).
 
 | Method | Path | Success | Errors |
 |---|---|---|---|
@@ -86,6 +91,8 @@ Base URL: `http://localhost:3000`. All request and response bodies are JSON.
 | GET | `/entries/:date` | 200; body = entry | 400 bad date, 404 |
 | DELETE | `/entries/:date` | 204, no body | 400 bad date, 404 |
 | GET | `/summary/weekly` | 200; body = summary | 400 bad `end` |
+| GET | `/summary/monthly` | 200; body = monthly summary (v1.2) | 400 bad `month` |
+| GET | `/export.csv` | 200; body = CSV of all entries (v1.2) | — |
 | GET | `/health` | 200, `{ "status": "ok" }` | — |
 
 ### POST /entries (upsert)
@@ -125,6 +132,63 @@ Response:
 - No entries in the window: `entryCount: 0`, `averageWeightKg: null`,
   `totalSteps: 0`, `averageSleepHours: null`.
 
+### GET /summary/monthly (v1.2)
+
+- Window: one **calendar month**, first day to last day inclusive
+  (`2026-02` → `2026-02-01` … `2026-02-28`; leap years handled).
+  Calendar month, not "last 30 days", because that is what "monthly" means
+  to a person reading a log.
+- `month` is an optional query parameter `YYYY-MM` (month `01`–`12`, exactly
+  two digits). Default is the current month (server local date). Invalid →
+  400 `INVALID_DATE`. A future month is allowed and returns the empty summary.
+- Counting, averages, rounding and the empty case are exactly as in the
+  weekly summary. Reuse the same calculation code.
+
+Response:
+
+```json
+{
+  "month": "2026-12",
+  "startDate": "2026-12-01",
+  "endDate": "2026-12-31",
+  "entryCount": 20,
+  "averageWeightKg": 72.4,
+  "totalSteps": 168000,
+  "averageSleepHours": 7.1
+}
+```
+
+### GET /export.csv (v1.2)
+
+- Returns **all** entries in one response. No query parameters.
+- Headers: `Content-Type: text/csv; charset=utf-8` and
+  `Content-Disposition: attachment; filename="health-entries.csv"`.
+- Body starts with a UTF-8 BOM (`﻿`) so Excel shows non-ASCII notes
+  correctly.
+- First line is the header, exactly:
+  `date,weightKg,steps,sleepHours,waterGlasses,note`
+- Then one line per entry, sorted by date ascending. Line ending is `
+`
+  (RFC 4180), including after the last line.
+- Numbers are written as JavaScript `String(value)` (e.g. `72.5`, `8000`).
+- Missing `note` → empty field. Empty-string note → empty field.
+- Quoting (RFC 4180): a field is wrapped in double quotes if it contains a
+  comma, a double quote, `` or `
+`; double quotes inside are doubled
+  (`He said "hi"` → `"He said ""hi"""`). Other fields are not quoted.
+- Spreadsheet formula protection: if a note starts with `=`, `+`, `-`, `@`,
+  tab or ``, prefix it with a single quote `'` before quoting. Stops Excel
+  from running the note as a formula (OWASP CSV injection).
+- Empty store → 200 with the BOM and the header line only.
+
+Example (two entries):
+
+```
+date,weightKg,steps,sleepHours,waterGlasses,note
+2026-12-29,72.5,8000,7.5,8,"Walked, then gym"
+2026-12-30,72.3,9500,7,8,
+```
+
 ## 6. Errors
 
 Every error uses one shape:
@@ -145,7 +209,7 @@ Every error uses one shape:
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | Any field rule fails. `details` lists **every** failed field, not only the first. |
 | 400 | `INVALID_JSON` | Body is not valid JSON, or is not a JSON object (array, string, number). |
-| 400 | `INVALID_DATE` | The `:date` path parameter or the `end` query parameter is bad. |
+| 400 | `INVALID_DATE` | The `:date` path parameter, the `end` query parameter or the `month` query parameter is bad. |
 | 404 | `NOT_FOUND` | No entry for that date. Message: `No entry for <date>`. |
 | 404 | `NOT_FOUND` | Unknown route. Message: `Route not found`. |
 | 413 | `PAYLOAD_TOO_LARGE` | Request body is larger than 100 KB (Express `express.json()` default limit). Message: `Request body is too large`. |
@@ -176,6 +240,16 @@ Every error uses one shape:
 | Weekly summary on an empty store | 200 with `entryCount: 0` and nulls as in §5. |
 | Entry on `end - 7` | Not counted. `end - 6` is counted. |
 | Server restart | All entries still present. |
+| `GET /summary/monthly?month=2026-02` | Window `2026-02-01` … `2026-02-28`. `2028-02` → ends `2028-02-29`. |
+| `month=2026-13`, `2026-1`, `2026-00`, `abc`, `2026-02-01` | 400 `INVALID_DATE`. |
+| `month` absent | Current month (server local date). |
+| Entry on the last day of the month / first day of next month | Counted / not counted. |
+| Monthly summary, no entries in that month | 200, `entryCount: 0`, nulls as in weekly. |
+| `GET /export.csv` on empty store | 200, BOM + header line only. |
+| Note containing `,` `"` or a line break | Field quoted; inner `"` doubled; line break kept inside the quotes. |
+| Note `=SUM(A1)` | CSV field is `'=SUM(A1)`. |
+| Entry without `note` | Last field empty; line still has 6 fields (5 commas). |
+| CSV row count | Header + exactly one line per entry, same order as `GET /entries`. |
 
 ## 8. Project layout
 
@@ -184,7 +258,9 @@ package.json          "start": "node src/server.js"
 src/server.js         reads PORT (default 3000), calls app.listen
 src/app.js            builds and exports the Express app (no listen); tests import this
 src/routes/entries.js /entries routes
-src/routes/summary.js /summary/weekly
+src/routes/summary.js /summary/weekly, /summary/monthly
+src/routes/export.js  /export.csv (v1.2)
+src/csv.js            entries → CSV text: quoting, formula protection, BOM (v1.2)
 src/store.js          load / save JSON file, atomic write, DATA_FILE
 src/validate.js       entry and date validation; returns a list of field errors
 src/dates.js          today (local), date parsing, window calculation
@@ -201,7 +277,8 @@ directly.
 - Authentication, users, multiple people.
 - Partial update (`PATCH`), pagination, filtering, sort options.
 - Unit conversion (lbs etc.); time zones other than server local time.
-- Other summaries (monthly, trends, water totals).
+- Other summaries (yearly, trends, water totals); date-range filters on export.
+- Other export formats (JSON file, Excel `.xlsx`); CSV import.
 - Database, Docker, deployment, front end.
 - Concurrency control beyond one process with sequential file writes.
 
@@ -215,3 +292,11 @@ directly.
 | T4 | `GET /entries`, `GET /entries/:date`, `DELETE /entries/:date` | Sorted list; 200/204/400/404 as in §5 and §7. |
 | T5 | `GET /summary/weekly` with `end` | Window and rounding as in §5; empty-window case. |
 | T6 | `README.md` | A new person can run and call every endpoint from it. |
+
+### v1.2 tasks — branch `feature/export`
+
+| # | Task | Done when |
+|---|---|---|
+| T7 | `src/csv.js` + `GET /export.csv` | Headers, BOM, header line, CRLF, quoting, formula protection and empty store as in §5; CSV rows in §7 pass. |
+| T8 | `GET /summary/monthly` with `month`; share the summary calculation with weekly | Window, validation and empty case as in §5; monthly rows in §7 pass; weekly results unchanged. |
+| T9 | `README.md`: add both endpoints with one curl example each | A new person can download the CSV and get a monthly summary from it. |
