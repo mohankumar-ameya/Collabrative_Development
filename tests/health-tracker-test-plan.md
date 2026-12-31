@@ -1,6 +1,6 @@
 ﻿# Health Tracker API â€” Test Plan v1
 
-Spec: `docs/health-tracker-api-spec.md` (v1). Code under test: branch `main` at `3500563`.
+Spec: `docs/health-tracker-api-spec.md` (v1). Code under test: branch `main` at `3500563` (spec v1.1 at `67afdef`).
 Priority: **P1** critical, **P2** important, **P3** nice to have.
 
 ## Setup (read first)
