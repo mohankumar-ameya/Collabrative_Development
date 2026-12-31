@@ -27,9 +27,28 @@ function addDays(value, days) {
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
 
+const MONTH_PATTERN = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+// True for a YYYY-MM string with month 01-12.
+function isValidMonth(value) {
+  return typeof value === 'string' && MONTH_PATTERN.test(value);
+}
+
+// Current month in the server's local time zone, as YYYY-MM.
+function currentMonth() {
+  return today().slice(0, 7);
+}
+
+// First and last day of a valid YYYY-MM month. Day 0 of the next month is the last day (handles leap years).
+function monthRange(month) {
+  const [y, m] = month.split('-').map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).getUTCDate();
+  return { startDate: `${month}-01`, endDate: `${month}-${pad(last)}` };
+}
+
 // Sort comparator for entries: oldest date first. YYYY-MM-DD strings sort as text.
 function byDate(a, b) {
   return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
 }
 
-module.exports = { today, isValidDate, addDays, byDate };
+module.exports = { today, isValidDate, addDays, byDate, isValidMonth, currentMonth, monthRange };
