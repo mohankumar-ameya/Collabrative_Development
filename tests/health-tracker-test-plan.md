@@ -26,7 +26,7 @@ Paste this helper once into the shell you use for the test calls. It prints `<st
 function req($m, $p, $b) {
   $u = "http://localhost:3000$p"
   try {
-    if ($null -ne $b) { $r = Invoke-WebRequest -Uri $u -Method $m -Body $b -ContentType 'application/json' -UseBasicParsing }
+    if ($null -ne $b) { $r = Invoke-WebRequest -Uri $u -Method $m -Body ([Text.Encoding]::UTF8.GetBytes($b)) -ContentType 'application/json; charset=utf-8' -UseBasicParsing }
     else { $r = Invoke-WebRequest -Uri $u -Method $m -UseBasicParsing }
     "$([int]$r.StatusCode) $($r.Content)"
   } catch {
