@@ -41,6 +41,9 @@ function errorHandler(err, req, res, next) {
   if (err.type === 'entity.parse.failed') {
     return sendError(res, 400, 'INVALID_JSON', 'Request body must be a valid JSON object');
   }
+  if (err.type === 'entity.too.large') {
+    return sendError(res, 413, 'PAYLOAD_TOO_LARGE', 'Request body is too large');
+  }
   console.error(err);
   return sendError(res, 500, 'INTERNAL_ERROR', 'Internal server error');
 }

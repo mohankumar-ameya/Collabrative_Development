@@ -132,4 +132,5 @@ Every error has the same shape:
 | 400 | `INVALID_JSON` | Body is malformed JSON or not a JSON object. |
 | 400 | `INVALID_DATE` | Bad `:date` path parameter or `end` query parameter. |
 | 404 | `NOT_FOUND` | No entry for the date, or unknown route. |
+| 413 | `PAYLOAD_TOO_LARGE` | Request body is larger than 100 KB. |
 | 500 | `INTERNAL_ERROR` | Unexpected server failure. |
