@@ -220,7 +220,7 @@ $big = '{"date":"2026-05-02","weightKg":70,"steps":1,"sleepHours":1,"waterGlasse
 req POST /entries $big
 req GET /health
 ```
-Expected: `413` (or `400`) with the Â§6 error shape. A `500 INTERNAL_ERROR` here is a defect (client error reported as server error). Second call `200`.
+Expected (spec v1.1): `413` code `PAYLOAD_TOO_LARGE` (not `400`) with the Â§6 error shape. A `500 INTERNAL_ERROR` here is a defect (client error reported as server error). Second call `200`.
 
 ### TC35 (P2) No information leaks
 Check `(Invoke-WebRequest http://localhost:3000/health -UseBasicParsing).Headers` and the body of any 400/404/500 from earlier cases.
