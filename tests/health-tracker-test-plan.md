@@ -1,4 +1,4 @@
-﻿# Health Tracker API â€” Test Plan v1
+# Health Tracker API — Test Plan v1
 
 Spec: `docs/health-tracker-api-spec.md` (v1). Code under test: branch `main` at `3500563` (spec v1.1 at `67afdef`).
 Priority: **P1** critical, **P2** important, **P3** nice to have.
@@ -18,7 +18,7 @@ Remove-Item $env:DATA_FILE -ErrorAction SilentlyContinue
 npm start
 ```
 
-**RESET** means: stop the server, delete `$env:TEMP\ht-test.json`, start it again as above.
+**RESET** means: stop the server process (confirm port 3000 is free), delete `$env:TEMP\ht-test.json`, start it again with `DATA_FILE` set as above. Then check `req GET /entries` returns `200 []`. If not, RESET failed: stop and fix before running the case. Never reuse a server started before `git pull`.
 
 Paste this helper once into the shell you use for the test calls. It prints `<status> <body>`:
 
@@ -38,7 +38,7 @@ function req($m, $p, $b) {
 Valid body used in many cases (call it `OK`):
 `{"date":"2026-01-10","weightKg":72.5,"steps":8000,"sleepHours":7.5,"waterGlasses":8,"note":"Felt good"}`
 
-Error shape (spec Â§6): `{"error":{"code":"...","message":"..."[,"details":[{"field","message"}]]}}`.
+Error shape (spec §6): `{"error":{"code":"...","message":"..."[,"details":[{"field","message"}]]}}`.
 Cases run in order on the same server unless a case says RESET. Record actual status and body for every case.
 
 ---
@@ -57,7 +57,7 @@ Expected: `201` and body exactly the same six fields as sent.
 ### TC03 (P1) Same date updates (upsert, full replace)
 `req POST /entries '{"date":"2026-01-10","weightKg":73,"steps":9000,"sleepHours":8,"waterGlasses":9}'`
 then `req GET /entries`
-Expected: POST â†’ `200`, body has no `note` field. GET â†’ array with exactly 1 item (date 2026-01-10, weightKg 73, steps 9000, no `note`).
+Expected: POST → `200`, body has no `note` field. GET → array with exactly 1 item (date 2026-01-10, weightKg 73, steps 9000, no `note`).
 
 ### TC04 (P1) Get one by date
 `req GET /entries/2026-01-10`
@@ -77,7 +77,7 @@ Expected: `200 []`
 
 ---
 
-## B. Validation (all expect `400` with the Â§6 shape)
+## B. Validation (all expect `400` with the §6 shape)
 
 ### TC08 (P1) Empty object lists every required field
 `req POST /entries '{}'`
@@ -116,8 +116,8 @@ Expected: `400` `VALIDATION_ERROR`; first lists `mood`; second lists `weight` (n
 Expected: `400` `VALIDATION_ERROR`; `details` has 6 items: `date`, `weightKg`, `steps`, `sleepHours`, `waterGlasses`, `extra`.
 
 ### TC16 (P2) Note rules
-OK with note of exactly 500 chars (`'a'*500`); with 501 chars; with `""`; with `<script>alert(1)</script> Ã© æ—¥æœ¬ ðŸ˜€`.
-Expected: 500 â†’ `200` or `201`; 501 â†’ `400` (field `note`); `""` â†’ `200` or `201` and `note` is `""` in the response; special-characters note â†’ success and returned unchanged by `GET /entries/<date>`.
+OK with note of exactly 500 chars (`'a'*500`); with 501 chars; with `""`; with `<script>alert(1)</script> é 日本 😀`.
+Expected: 500 → `200` or `201`; 501 → `400` (field `note`); `""` → `200` or `201` and `note` is `""` in the response; special-characters note → success and returned unchanged by `GET /entries/<date>`.
 
 ### TC17 (P1) Bad JSON body
 `req POST /entries '{"date":'` ; `req POST /entries '[]'` ; `req POST /entries '"abc"'` ; `req POST /entries '123'` ; `req POST /entries 'null'`
@@ -220,7 +220,7 @@ $big = '{"date":"2026-05-02","weightKg":70,"steps":1,"sleepHours":1,"waterGlasse
 req POST /entries $big
 req GET /health
 ```
-Expected (spec v1.1): `413` code `PAYLOAD_TOO_LARGE` (not `400`) with the Â§6 error shape. A `500 INTERNAL_ERROR` here is a defect (client error reported as server error). Second call `200`.
+Expected (spec v1.1): `413` code `PAYLOAD_TOO_LARGE` (not `400`) with the §6 error shape. `500 INTERNAL_ERROR` is a defect. Second call `200`. Needs code at `fe380ab` or newer; restart the server after pulling.
 
 ### TC35 (P2) No information leaks
 Check `(Invoke-WebRequest http://localhost:3000/health -UseBasicParsing).Headers` and the body of any 400/404/500 from earlier cases.
