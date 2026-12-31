@@ -1,4 +1,4 @@
-# Health Tracker API — Specification v1
+# Health Tracker API — Specification v1.1
 
 Status: ready for build · Owner: Architect · Branch: `main`
 Repo: https://github.com/mohankumar-ameya/Collabrative_Development
@@ -148,6 +148,7 @@ Every error uses one shape:
 | 400 | `INVALID_DATE` | The `:date` path parameter or the `end` query parameter is bad. |
 | 404 | `NOT_FOUND` | No entry for that date. Message: `No entry for <date>`. |
 | 404 | `NOT_FOUND` | Unknown route. Message: `Route not found`. |
+| 413 | `PAYLOAD_TOO_LARGE` | Request body is larger than 100 KB (Express `express.json()` default limit). Message: `Request body is too large`. |
 | 500 | `INTERNAL_ERROR` | Unexpected failure (e.g. disk write fails). No stack trace in the body. |
 
 `details` is present only for `VALIDATION_ERROR`.
@@ -165,6 +166,8 @@ Every error uses one shape:
 | `weightKg: "72"` | 400 (string, not number). |
 | Empty body `{}` | 400 `VALIDATION_ERROR` listing all five required fields. |
 | Body `[]`, a string, or malformed JSON | 400 `INVALID_JSON`. |
+| Body larger than 100 KB (e.g. 200 000-character note) | 413 `PAYLOAD_TOO_LARGE`. Never 500. Server keeps running. |
+| `Content-Type` is not `application/json` (e.g. `text/plain`) | Body is not parsed and is treated as `{}` → 400 `VALIDATION_ERROR` listing all five required fields. Never 201, never 500. |
 | Extra field `"mood": "ok"` | 400 `VALIDATION_ERROR`. |
 | `note` of 501 characters | 400. |
 | `GET /entries/2026-13-01` | 400 `INVALID_DATE`. |
