@@ -1,6 +1,6 @@
 # Health Tracker API — Test Plan v1
 
-Spec: `docs/health-tracker-api-spec.md` (v1). Code under test: branch `main` at `3500563` (spec v1.1 at `67afdef`).
+Spec: `docs/health-tracker-api-spec.md` (v1.2). Code under test: branch `feature/export` (use the latest commit; the handoff names it). Sections A-F cover v1.1 (main); section G-H cover v1.2 (CSV export, monthly summary).
 Priority: **P1** critical, **P2** important, **P3** nice to have.
 
 ## Setup (read first)
@@ -33,6 +33,18 @@ function req($m, $p, $b) {
     "$([int]$_.Exception.Response.StatusCode) $($_.ErrorDetails.Message)"
   }
 }
+```
+
+For the CSV cases, paste this second helper. It downloads `/export.csv` to a file and sets `$bom` (first 3 bytes as hex), `$txt` (body after the BOM) and `$hdr` (response headers):
+
+```powershell
+function csvget {
+  $script:hdr = curl.exe -s -D - -o "$env:TEMP\e.csv" http://localhost:3000/export.csv
+  $b = [IO.File]::ReadAllBytes("$env:TEMP\e.csv")
+  $script:bom = ($b[0..2] | % { '{0:X2}' -f $_ }) -join ' '
+  $script:txt = [Text.Encoding]::UTF8.GetString($b, 3, $b.Length - 3)
+}
+$HDR = "date,weightKg,steps,sleepHours,waterGlasses,note"
 ```
 
 Valid body used in many cases (call it `OK`):
@@ -242,4 +254,104 @@ Expected: `20` and `valid=True`. (Spec: concurrency is out of scope beyond seque
 
 ---
 
-Total: 37 cases, 25 P1.
+## G. CSV export (spec v1.2, `GET /export.csv`)
+
+Use the helper `csvget` and `$HDR` from Setup. Each case starts with RESET unless it says otherwise.
+
+### TC38 (P1) Status and headers
+RESET, post one valid entry, then `curl.exe -s -i http://localhost:3000/export.csv`
+Expected: `HTTP/1.1 200`; header `Content-Type: text/csv; charset=utf-8`; header `Content-Disposition: attachment; filename="health-entries.csv"`.
+
+### TC39 (P1) Empty store: BOM and header only
+RESET, then `csvget; $bom; $txt -ceq ($HDR + "`r`n")`
+Expected: `EF BB BF` then `True`.
+
+### TC40 (P1) Content, order, CRLF, missing note, number format
+RESET. Post 2026-12-30 (weightKg 72.3, steps 9500, sleepHours 7, waterGlasses 8, no note) first, then 2026-12-29 (weightKg 72.5, steps 8000, sleepHours 7.5, waterGlasses 8, note `Walked, then gym`). Then:
+```powershell
+csvget
+$exp = $HDR + "`r`n" + "2026-12-29,72.5,8000,7.5,8,`"Walked, then gym`"`r`n" + "2026-12-30,72.3,9500,7,8,`r`n"
+$txt -ceq $exp
+```
+Expected: `True` (date ascending, CRLF after every line including the last, quoted comma note, empty last field with 5 commas, `7` not `7.0`).
+
+### TC41 (P1) RFC 4180 quoting
+RESET. Post three entries (other fields valid) with these notes (JSON as written): 2026-11-01 `"He said \"hi\""`; 2026-11-02 `"line1\nline2"`; 2026-11-03 `""`. Then `csvget; $txt`
+Expected: line for 11-01 ends with `"He said ""hi"""`; the 11-02 note is `"line1` + real line break + `line2"` (inside quotes); the 11-03 line ends with a comma and nothing after it (no quotes). Header + exactly 3 records.
+
+### TC42 (P1) Formula protection (CSV injection)
+RESET. Post notes on 2026-10-01..2026-10-07: `=SUM(A1)`, `+1`, `-1`, `@x`, `\tx` (JSON tab escape), `a=b`, `=1,2`. Then `csvget; $txt`
+Expected, in order: `'=SUM(A1)` ; `'+1` ; `'-1` ; `'@x` ; `'` + TAB + `x` ; `a=b` (no prefix) ; `"'=1,2"` (prefix first, then quoted because of the comma). No field starts with `=`, `+`, `-`, `@` or TAB.
+
+### TC43 (P1) One line per entry, same order as the list
+RESET. Post 5 entries in random date order. Then:
+```powershell
+csvget
+$lines = $txt.TrimEnd("`r`n") -split "`r`n"
+$lines.Count
+(Invoke-RestMethod http://localhost:3000/entries).date -join ','
+($lines[1..($lines.Count-1)] | % { $_.Split(',')[0] }) -join ','
+```
+Expected: `6`; the last two lines are identical date lists.
+
+### TC44 (P2) Non-ASCII notes
+RESET. Post 2026-09-01 with `"note":"caf\u00e9 \u65e5\u672c"`. Then `csvget; $txt.Contains("caf" + [char]0xE9 + " " + [char]0x65E5 + [char]0x672C)`
+Expected: `True` and `$bom` is `EF BB BF`.
+
+### TC45 (P2) Export follows changes; wrong method
+RESET. Post 2 entries. Update one (new steps), delete the other, then `csvget; $txt`. Then `req POST /export.csv '{}'`
+Expected: CSV has header + 1 line with the updated steps; the deleted date is absent. POST ? `404` `NOT_FOUND`, message `Route not found`.
+
+### TC46 (P2) Number formatting at limits
+RESET. Post 2026-08-01: weightKg 0.1, steps 100000, sleepHours 24, waterGlasses 50, and 2026-08-02: weightKg 500, steps 0, sleepHours 0, waterGlasses 0. Then `csvget; $txt`
+Expected lines: `2026-08-01,0.1,100000,24,50,` and `2026-08-02,500,0,0,0,` (no exponent, no trailing `.0`).
+
+### TC47 (P2) Export survives restart
+With entries from TC40 loaded, run `csvget; $txt` and save it as `$a`. Restart the server with the same `DATA_FILE`. Run `csvget; $txt -ceq $a`
+Expected: `True`.
+
+### TC48 (P3) Large export
+RESET. Post 300 entries (dates from 2024-01-01 onward, one per day, valid values), then `Measure-Command { csvget }`, `($txt.TrimEnd("`r`n") -split "`r`n").Count`
+Expected: line count `301`; export takes under 2 seconds; `GET /health` still `200`.
+
+---
+
+## H. Monthly summary (spec v1.2, `GET /summary/monthly?month=YYYY-MM`)
+
+### TC49 (P1) Calendar month window and edges
+RESET. Post (all waterGlasses 1): 2026-01-31 (weightKg 100, steps 50000, sleepHours 10); 2026-02-01 (70, 1000, 6); 2026-02-28 (71, 2000, 7); 2026-03-01 (100, 50000, 10).
+`req GET '/summary/monthly?month=2026-02'`
+Expected: `200 {"month":"2026-02","startDate":"2026-02-01","endDate":"2026-02-28","entryCount":2,"averageWeightKg":70.5,"totalSteps":3000,"averageSleepHours":6.5}`
+
+### TC50 (P1) Month lengths and leap year
+Post 2024-02-29 (weightKg 80, steps 100, sleepHours 8, waterGlasses 1). Then `req GET '/summary/monthly?month=2024-02'` ; `req GET '/summary/monthly?month=2026-04'` ; `req GET '/summary/monthly?month=2026-12'`
+Expected: first `endDate` `2024-02-29`, `entryCount` 1, `averageWeightKg` 80, `totalSteps` 100, `averageSleepHours` 8; second `startDate` `2026-04-01`, `endDate` `2026-04-30`; third `endDate` `2026-12-31`.
+
+### TC51 (P1) Invalid `month`
+`req GET '/summary/monthly?month=2026-13'` ; `...month=2026-1` ; `...month=2026-00` ; `...month=abc` ; `...month=2026-02-01` ; `...month=` ; `...month=2026-002` ; `...month=02-2026` ; `...month=2026-02&month=2026-03`
+(each as `req GET '/summary/monthly?month=<value>'`)
+Expected: each `400` code `INVALID_DATE`, ?6 shape, no stack trace.
+
+### TC52 (P1) Empty and future month
+RESET. `req GET '/summary/monthly?month=2026-05'` ; `req GET '/summary/monthly?month=2099-01'`
+Expected: each `200` with `entryCount` 0, `averageWeightKg` null, `totalSteps` 0, `averageSleepHours` null; `month`, `startDate`, `endDate` match the request (`2099-01-01` ? `2099-01-31`).
+
+### TC53 (P2) Default is the current month
+Post an entry dated today, then `req GET /summary/monthly`
+Expected: `200`; `month` = current local `yyyy-MM` (`(Get-Date).ToString('yyyy-MM')`); `startDate` is the first day of this month; `endDate` is the last day; `entryCount` >= 1.
+
+### TC54 (P2) Rounding and skipped days
+RESET. Post in 2026-06: 06-03 (weightKg 70, sleepHours 7, steps 100), 06-15 (70, 7, 100), 06-30 (71, 8, 100); waterGlasses 1. `req GET '/summary/monthly?month=2026-06'`
+Expected: `entryCount` 3, `averageWeightKg` 70.3, `totalSteps` 300, `averageSleepHours` 7.3 (missing days are not zeros).
+
+### TC55 (P2) Header or parameter injection
+`req GET '/summary/monthly?month=2026-02%0d%0aX-Evil:1'` ; `req GET "/summary/monthly?month=2026-02'%20OR%201=1"` ; `req GET '/summary/monthly?month[]=2026-02'`
+Expected: each `400` `INVALID_DATE`. Response has no `X-Evil` header. Never `500`.
+
+### TC56 (P1) Regression: v1.1 behavior unchanged on `feature/export`
+Run TC01-TC37 again on this branch, restart the server after the pull, strict RESET.
+Expected: all pass as before (weekly summary results identical; the shared calculation did not change them).
+
+---
+
+Total: 56 cases, 36 P1.
