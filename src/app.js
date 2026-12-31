@@ -3,6 +3,7 @@
 const express = require('express');
 const entriesRouter = require('./routes/entries');
 const summaryRouter = require('./routes/summary');
+const exportRouter = require('./routes/export');
 const { notFoundRoute, errorHandler } = require('./errors');
 
 function createApp() {
@@ -16,6 +17,7 @@ function createApp() {
 
   app.use('/entries', entriesRouter);
   app.use('/summary', summaryRouter);
+  app.use(exportRouter);
 
   app.use(notFoundRoute);
   app.use(errorHandler);

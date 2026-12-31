@@ -2,7 +2,7 @@
 
 const express = require('express');
 const store = require('../store');
-const { isValidDate } = require('../dates');
+const { isValidDate, byDate } = require('../dates');
 const { validateEntry, isPlainObject } = require('../validate');
 const { HttpError, validationError, invalidDate, notFound } = require('../errors');
 
@@ -30,7 +30,7 @@ router.post('/', wrap(async (req, res) => {
 
 router.get('/', wrap(async (req, res) => {
   const entries = await store.all();
-  entries.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  entries.sort(byDate);
   res.json(entries);
 }));
 

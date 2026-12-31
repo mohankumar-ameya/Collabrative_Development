@@ -27,4 +27,9 @@ function addDays(value, days) {
   return `${date.getUTCFullYear()}-${pad(date.getUTCMonth() + 1)}-${pad(date.getUTCDate())}`;
 }
 
-module.exports = { today, isValidDate, addDays };
+// Sort comparator for entries: oldest date first. YYYY-MM-DD strings sort as text.
+function byDate(a, b) {
+  return a.date < b.date ? -1 : a.date > b.date ? 1 : 0;
+}
+
+module.exports = { today, isValidDate, addDays, byDate };
