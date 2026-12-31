@@ -163,22 +163,20 @@ Response:
 - Returns **all** entries in one response. No query parameters.
 - Headers: `Content-Type: text/csv; charset=utf-8` and
   `Content-Disposition: attachment; filename="health-entries.csv"`.
-- Body starts with a UTF-8 BOM (`﻿`) so Excel shows non-ASCII notes
-  correctly.
+- Body starts with a UTF-8 BOM (bytes `EF BB BF`, JS `'\uFEFF'`) so Excel
+  shows non-ASCII notes correctly.
 - First line is the header, exactly:
   `date,weightKg,steps,sleepHours,waterGlasses,note`
-- Then one line per entry, sorted by date ascending. Line ending is `
-`
-  (RFC 4180), including after the last line.
+- Then one line per entry, sorted by date ascending. Line ending is CRLF
+  (`\r\n`, RFC 4180), including after the last line.
 - Numbers are written as JavaScript `String(value)` (e.g. `72.5`, `8000`).
 - Missing `note` → empty field. Empty-string note → empty field.
 - Quoting (RFC 4180): a field is wrapped in double quotes if it contains a
-  comma, a double quote, `` or `
-`; double quotes inside are doubled
-  (`He said "hi"` → `"He said ""hi"""`). Other fields are not quoted.
+  comma, a double quote, CR (`\r`) or LF (`\n`); double quotes inside are
+  doubled (`He said "hi"` → `"He said ""hi"""`). Other fields are not quoted.
 - Spreadsheet formula protection: if a note starts with `=`, `+`, `-`, `@`,
-  tab or ``, prefix it with a single quote `'` before quoting. Stops Excel
-  from running the note as a formula (OWASP CSV injection).
+  tab (`\t`) or CR (`\r`), prefix it with a single quote `'` before quoting.
+  Stops Excel from running the note as a formula (OWASP CSV injection).
 - Empty store → 200 with the BOM and the header line only.
 
 Example (two entries):
