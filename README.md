@@ -1,7 +1,8 @@
 # Health Tracker API
 
 A small HTTP JSON API to log one health entry per day (weight, steps, sleep,
-water, optional note), read and delete entries, and get a 7-day summary.
+water, optional note), read and delete entries, get weekly and monthly
+summaries, and export everything as CSV.
 Data is stored in a JSON file. Full spec: [docs/health-tracker-api-spec.md](docs/health-tracker-api-spec.md).
 
 ## Run
@@ -112,6 +113,44 @@ curl "http://localhost:3000/summary/weekly?end=2026-12-31"
 With no entries in the window: `entryCount: 0`, `totalSteps: 0`, and both
 averages are `null`.
 
+### Monthly summary — `GET /summary/monthly`
+
+Same fields as the weekly summary, for one calendar month (first to last day,
+leap years included), plus `month`. `month` is optional (`YYYY-MM`, defaults to
+the current month). A bad `month` returns 400 `INVALID_DATE`.
+
+```bash
+curl "http://localhost:3000/summary/monthly?month=2026-12"
+```
+
+```json
+{
+  "month": "2026-12",
+  "startDate": "2026-12-01",
+  "endDate": "2026-12-31",
+  "entryCount": 20,
+  "averageWeightKg": 72.4,
+  "totalSteps": 168000,
+  "averageSleepHours": 7.1
+}
+```
+
+### Export all entries as CSV — `GET /export.csv`
+
+Downloads every entry in one file, oldest date first. UTF-8 with BOM, CRLF line
+endings, RFC 4180 quoting. Notes starting with `=`, `+`, `-`, `@`, tab or CR get
+a leading `'` so spreadsheets do not run them as formulas.
+
+```bash
+curl -o health-entries.csv http://localhost:3000/export.csv
+```
+
+```
+date,weightKg,steps,sleepHours,waterGlasses,note
+2026-12-29,72.5,8000,7.5,8,"Walked, then gym"
+2026-12-30,72.3,9500,7,8,
+```
+
 ## Errors
 
 Every error has the same shape:
@@ -130,7 +169,7 @@ Every error has the same shape:
 |---|---|---|
 | 400 | `VALIDATION_ERROR` | A field rule fails; `details` lists every failed field. |
 | 400 | `INVALID_JSON` | Body is malformed JSON or not a JSON object. |
-| 400 | `INVALID_DATE` | Bad `:date` path parameter or `end` query parameter. |
+| 400 | `INVALID_DATE` | Bad `:date` path parameter, `end` or `month` query parameter. |
 | 404 | `NOT_FOUND` | No entry for the date, or unknown route. |
 | 413 | `PAYLOAD_TOO_LARGE` | Request body is larger than 100 KB. |
 | 500 | `INTERNAL_ERROR` | Unexpected server failure. |
